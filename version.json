@@ -1,6 +1,6 @@
 {
-  "versionCode": 26,
-  "versionName": "1.25",
+  "versionCode": 27,
+  "versionName": "1.26",
   "apkUrl": "https://github.com/arazgray/neftlix/releases/latest/download/neftlix-android-tv.apk",
-  "notes": "نسخه ۱٫۲۵: ادامهٔ پخش از جای قبلی، عقب‌بردن ۵ ثانیه و جلو‌بردن ۱۵ ثانیه با کلیدهای چپ و راست، بازشدن کنترل‌ها روی دکمهٔ پخش و نشانگر چشمک‌زن هنگام جابه‌جایی."
+  "notes": "نسخه ۱٫۲۶: رفع مشکل نمایش لینک‌های پخش فیلم و سریال پس از تغییر ساختار سایت فیلم۲مدیا."
 }

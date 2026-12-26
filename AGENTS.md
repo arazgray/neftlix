@@ -132,6 +132,8 @@ The whole redesign lives here; **new screens should use these factories, not raw
 - Featured slider id `#suggested-movies` — **may be absent**; code must keep working without it.
 - Home card images arrive lazily via `data-splide-lazy` (`…-180x280.jpg` thumbs); details key art
   is `#post-intro img.coverimg` (2048×1152 landscape), details poster 360×480.
+- The current `#downloads .fdl` box exposes movie links in download anchors and series links in
+  embedded JSON. Older pages may still use `.download-list`.
 - Genres: accumulated into `genreSink` while parsing; split into `movieCategories`/`seriesCategories`.
 - `quickSearch()` parses direct fields, then falls back to the site's `_formatted` object
   (the site sometimes returns `_db_error` + formatted-only hits) — see
@@ -154,13 +156,14 @@ The whole redesign lives here; **new screens should use these factories, not raw
   builds and publishes the GitHub release from the tag.
 - `version.json` (repo root) is what the installed app checks for updates; it points at
   `releases/latest/download/neftlix-android-tv.apk`. Bump it only when releasing.
-- Current: 26 / 1.25 on `main` (v1.25 tag released).
+- Current: 27 / 1.26 on `main` (v1.26).
 - Docs: `README.md` (English, features/design/screenshots), `tv-preview.html` (static preview
   using committed screenshots).
 
-## Current state (v1.25 released, Nov 2026)
+## Current state (v1.26, Dec 2026)
 
-- v1.25 on `main` (versionCode 26): Up/Down reveals player controls focused on Play/Pause;
+- v1.26 (versionCode 27): restores Play options for Film2Media's new movie and series download boxes.
+- v1.25 (versionCode 26): Up/Down reveals player controls focused on Play/Pause;
   hidden-control Left/Right seeks −5/+15 seconds with pulsing feedback on every repeat;
   matching player-button increments; local per-video-link progress saved on exit and every
   five seconds, resumed on reopening, cleared when playback finishes.
