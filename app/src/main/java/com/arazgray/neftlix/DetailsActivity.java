@@ -416,8 +416,8 @@ public class DetailsActivity extends AppCompatActivity {
             if (group.season) {
                 LinearLayout seasonContent = ui.column();
                 for (DownloadCategory category : group.categories) addCategory(seasonContent, category);
-                String title = group.title
-                        + (group.status == null || group.status.isEmpty() ? "" : "  ·  " + group.status);
+                String title = ui.siteTitle(group.title)
+                        + (group.status == null || group.status.isEmpty() ? "" : "  ·  " + ui.siteTitle(group.status));
                 parent.addView(ui.expandable(title, seasonContent, 0, this::scrollPageToBottom));
             } else {
                 for (DownloadCategory category : group.categories) addCategory(parent, category);

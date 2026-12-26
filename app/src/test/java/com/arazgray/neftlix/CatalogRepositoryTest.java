@@ -165,6 +165,163 @@ public class CatalogRepositoryTest {
     }
 
     @Test
+    public void parseDownloadGroups_readsFilmTabsAndOnlyPublicDownloadAnchors() {
+        Document document = Jsoup.parse("""
+                <section id="downloads"><div class="fdl">
+                  <button class="fdl-tab" data-type="dub" aria-controls="fdl-p-dub">دوبله فارسی</button>
+                  <button class="fdl-tab" data-type="sub" aria-controls="fdl-p-sub">زیرنویس چسبیده</button>
+                  <button class="fdl-tab" data-type="more" aria-controls="fdl-p-more">صوت دوبله</button>
+                  <div class="fdl-list" id="fdl-p-dub">
+                    <section class="fdl-q"><h3 class="fdl-qname"><span>1080p</span></h3>
+                      <div class="fdl-row">
+                        <div class="fdl-spec">BluRay · x265</div>
+                        <a class="fdl-main" href="//media.example.com/dub.mkv?v=123" download>دانلود</a>
+                        <a href="https://watch.example.com/player" class="require-login">پخش آنلاین</a>
+                        <button data-km="https://media.example.com/dub.mkv">KMPlayer</button>
+                      </div>
+                      <div class="fdl-row">
+                        <div class="fdl-spec">BluRay · x264</div>
+                        <a href="https://media.example.com/dub-x264.mkv" download>دانلود</a>
+                      </div>
+                    </section>
+                  </div>
+                  <div class="fdl-list" id="fdl-p-sub" hidden>
+                    <section class="fdl-q"><h3 class="fdl-qname">720p</h3>
+                      <div class="fdl-row"><a href="https://media.example.com/sub.mkv" download>دانلود</a></div>
+                    </section>
+                  </div>
+                  <div class="fdl-list" id="fdl-p-more">
+                    <section class="fdl-q"><h3 class="fdl-qname">صوت</h3>
+                      <div class="fdl-row">
+                        <a href="https://media.example.com/audio.mka" class="fdl-main require-login" download>ورود</a>
+                        <a href="/login/" download>ورود</a>
+                        <a href="javascript:void(0)" download>دانلود</a>
+                      </div>
+                    </section>
+                  </div>
+                </div></section>
+                """, CatalogRepository.HOME_URL);
+
+        List<DownloadGroup> groups = repository.parseDownloadGroups(document);
+        assertEquals(1, groups.size());
+        assertFalse(groups.get(0).season);
+        List<DownloadCategory> categories = groups.get(0).categories;
+        assertEquals(2, categories.size());
+        assertEquals("دوبله فارسی", categories.get(0).title);
+        assertEquals(2, categories.get(0).options.size());
+        DownloadOption dub = categories.get(0).options.get(0);
+        assertEquals("1080p", dub.quality);
+        assertEquals("BluRay · x265", dub.encoder);
+        assertEquals(1, dub.links.size());
+        assertEquals("https://media.example.com/dub.mkv?v=123", dub.links.get(0).url);
+        assertEquals("BluRay · x264", categories.get(0).options.get(1).encoder);
+        assertEquals("زیرنویس چسبیده", categories.get(1).title);
+        assertEquals("https://media.example.com/sub.mkv", categories.get(1).options.get(0).links.get(0).url);
+    }
+
+    @Test
+    public void parseDownloadGroups_readsSeriesPayloadAcrossSeasonsAndQualities() {
+        Document document = Jsoup.parse("""
+                <section id="downloads"><div class="fdl">
+                  <button class="fdl-season" data-season="0">فصل ۱</button>
+                  <button class="fdl-season" data-season="1">فصل ۲</button>
+                  <button class="fdl-tab" data-type="dub">دوبله فارسی</button>
+                  <button class="fdl-tab" data-type="sub">زیرنویس چسبیده</button>
+                  <ul class="fdl-eps"></ul>
+                  <script type="application/json">
+                    {
+                      "base":{"4":"https://media.example.com/files/","8":"https://second.example.com/"},
+                      "play":"https://watch.example.com/","login":true,
+                      "seasons":[
+                        {"note":{"dub":["به اتمام رسیده",""]},"types":{"dub":[
+                          {"q":"1080p","spec":"WEB-DL x264","eps":[
+                            [1,1,0,850,65,4,"Series/S01E01.mkv",601],
+                            [1,1,0,850,65,4,"Series/S01E01.mkv",601],
+                            [2,3,0,950,60,8,"Series/S01E02E03.mkv",602],
+                            [4,4,0,900,60,7,"Series/unknown.mkv",603],
+                            [5,5], null]},
+                          {"q":"720p","spec":"WEB-DL x264","eps":[
+                            [1,1,0,450,65,4,"Series/S01E01.720p.mkv",604]]}
+                        ]}},
+                        {"types":{"sub":[{"q":"720p","spec":"BluRay","eps":[
+                          [0,0,"قسمت ویژه",500,60,4,"Series/special.mkv",605]
+                        ]}]}}
+                      ]
+                    }
+                  </script>
+                </div></section>
+                """, CatalogRepository.HOME_URL);
+
+        List<DownloadGroup> groups = repository.parseDownloadGroups(document);
+        assertEquals(2, groups.size());
+        DownloadGroup first = groups.get(0);
+        assertTrue(first.season);
+        assertEquals("فصل ۱", first.title);
+        assertEquals("به اتمام رسیده", first.status);
+        assertEquals("دوبله فارسی", first.categories.get(0).title);
+        List<DownloadOption> qualities = first.categories.get(0).options;
+        assertEquals(2, qualities.size());
+        assertEquals("1080p", qualities.get(0).quality);
+        assertEquals("WEB-DL x264", qualities.get(0).encoder);
+        List<MediaLink> episodes = qualities.get(0).links;
+        assertEquals(2, episodes.size());
+        assertEquals("قسمت ۱", episodes.get(0).label);
+        assertEquals("https://media.example.com/files/Series/S01E01.mkv", episodes.get(0).url);
+        assertEquals("قسمت ۲ و ۳", episodes.get(1).label);
+        assertEquals("https://second.example.com/Series/S01E02E03.mkv", episodes.get(1).url);
+        assertEquals("720p", qualities.get(1).quality);
+        assertEquals("فصل ۲", groups.get(1).title);
+        DownloadCategory sub = groups.get(1).categories.get(0);
+        assertEquals("زیرنویس چسبیده", sub.title);
+        assertEquals("قسمت ویژه", sub.options.get(0).links.get(0).label);
+        assertEquals("Season 2", CatalogLabels.english(groups.get(1).title));
+        assertEquals("Episode 2 & 3", CatalogLabels.english(episodes.get(1).label));
+    }
+
+    @Test
+    public void parseDownloadGroups_keepsSeriesLinksWithoutSeasonButtons() {
+        Document document = Jsoup.parse("""
+                <section id="downloads"><div class="fdl">
+                  <button class="fdl-tab" data-type="sub">زیرنویس چسبیده</button>
+                  <script type="application/json">
+                    {"base":{"4":"https://media.example.com/"}, "seasons":[
+                      {"types":{"sub":[{"q":"720p","eps":[[1,1,0,0,0,4,"episode.mkv",0]]}]}}
+                    ]}
+                  </script>
+                </div></section>
+                """, CatalogRepository.HOME_URL);
+
+        List<DownloadGroup> groups = repository.parseDownloadGroups(document);
+        assertEquals(1, groups.size());
+        assertFalse(groups.get(0).season);
+        assertEquals("https://media.example.com/episode.mkv",
+                groups.get(0).categories.get(0).options.get(0).links.get(0).url);
+    }
+
+    @Test
+    public void parseDownloadGroups_fallsBackToLegacyListsIfNewPayloadIsMalformed() {
+        Document document = Jsoup.parse("""
+                <section id="downloads">
+                  <div class="fdl"><script type="application/json">{broken}</script></div>
+                  <div class="download-season">
+                    <button data-bs-target="#s1">فصل ۱ <span class="fsz-14">کامل</span></button>
+                    <div class="download-list">
+                      <p class="title">زیرنویس فارسی چسبیده</p>
+                      <ul><li><a href="https://media.example.com/legacy.mkv">قسمت ۱</a></li></ul>
+                    </div>
+                  </div>
+                </section>
+                """, CatalogRepository.HOME_URL);
+
+        List<DownloadGroup> groups = repository.parseDownloadGroups(document);
+        assertEquals(1, groups.size());
+        assertTrue(groups.get(0).season);
+        assertEquals("کامل", groups.get(0).status);
+        assertEquals("https://media.example.com/legacy.mkv",
+                groups.get(0).categories.get(0).options.get(0).links.get(0).url);
+    }
+
+    @Test
     public void pickPoster_prefersPortraitLikeLists() {
         Document document = Jsoup.parse(
                 "<div id=\"post-intro\">"

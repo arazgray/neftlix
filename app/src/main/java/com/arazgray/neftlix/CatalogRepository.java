@@ -1,5 +1,8 @@
 package com.arazgray.neftlix;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 import org.jsoup.Connection;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -7,12 +10,15 @@ import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
 
 import java.io.IOException;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -226,6 +232,26 @@ final class CatalogRepository {
                     commentText));
         }
 
+        details.groups.addAll(parseDownloadGroups(document));
+        return details;
+    }
+
+    List<DownloadGroup> parseDownloadGroups(Document document) {
+        List<DownloadGroup> groups = new ArrayList<>();
+        for (Element box : document.select("#downloads .fdl")) {
+            Element data = box.selectFirst("script[type=application/json]");
+            if (data == null) {
+                DownloadGroup group = parseFilmBox(box);
+                if (!group.categories.isEmpty()) groups.add(group);
+            } else {
+                try {
+                    parseSeriesBox(box, new JSONObject(data.data()), groups);
+                } catch (JSONException ignored) {
+                }
+            }
+        }
+        if (!groups.isEmpty()) return groups;
+
         Map<Element, DownloadGroup> seasons = new IdentityHashMap<>();
         for (Element list : document.select(".download-list")) {
             Element seasonElement = list.closest(".download-season");
@@ -240,11 +266,11 @@ final class CatalogRepository {
                     if (!status.isEmpty()) seasonTitle = seasonTitle.replace(status, "").trim();
                     parent = new DownloadGroup(seasonTitle, status, true);
                     seasons.put(seasonElement, parent);
-                    details.groups.add(parent);
+                    groups.add(parent);
                 }
             } else {
                 parent = new DownloadGroup("", "", false);
-                details.groups.add(parent);
+                groups.add(parent);
             }
 
             Element titleNode = list.selectFirst(".title");
@@ -261,16 +287,116 @@ final class CatalogRepository {
 
             Elements rows = list.select("li");
             if (rows.isEmpty()) {
-                DownloadOption option = parseOption(list, finalUrl);
+                DownloadOption option = parseOption(list, document.location());
                 if (!option.links.isEmpty()) category.options.add(option);
             } else {
                 for (Element row : rows) {
-                    DownloadOption option = parseOption(row, finalUrl);
+                    DownloadOption option = parseOption(row, document.location());
                     if (!option.links.isEmpty()) category.options.add(option);
                 }
             }
         }
-        return details;
+        return groups;
+    }
+
+    private DownloadGroup parseFilmBox(Element box) {
+        Map<String, String> tabTitles = new LinkedHashMap<>();
+        for (Element tab : box.select(".fdl-tab[aria-controls]")) {
+            tabTitles.put(tab.attr("aria-controls"), tab.text());
+        }
+        DownloadGroup group = new DownloadGroup("", "", false);
+        for (Element panel : box.select(".fdl-list")) {
+            DownloadCategory category = new DownloadCategory(tabTitles.getOrDefault(panel.id(), ""), "");
+            for (Element quality : panel.select(".fdl-q")) {
+                String name = textOf(quality, ".fdl-qname");
+                for (Element row : quality.select(".fdl-row")) {
+                    DownloadOption option = new DownloadOption(name, textOf(row, ".fdl-spec"));
+                    for (Element link : row.select("a[download][href]:not(.require-login)")) {
+                        String url = link.absUrl("href");
+                        if (isDirectMediaUrl(url)) option.links.add(new MediaLink(link.text(), url));
+                    }
+                    if (!option.links.isEmpty()) category.options.add(option);
+                }
+            }
+            if (!category.options.isEmpty()) group.categories.add(category);
+        }
+        return group;
+    }
+
+    private void parseSeriesBox(Element box, JSONObject data, List<DownloadGroup> groups) {
+        JSONObject hosts = data.optJSONObject("base");
+        JSONArray seasons = data.optJSONArray("seasons");
+        if (hosts == null || seasons == null) return;
+        Elements tabs = box.select(".fdl-tab[data-type]");
+        for (int i = 0; i < seasons.length(); i++) {
+            JSONObject season = seasons.optJSONObject(i);
+            JSONObject types = season == null ? null : season.optJSONObject("types");
+            if (types == null) continue;
+            List<DownloadCategory> categories = new ArrayList<>();
+            Set<String> statuses = new LinkedHashSet<>();
+            for (Element tab : tabs) {
+                String type = tab.attr("data-type");
+                JSONArray qualities = types.optJSONArray(type);
+                if (qualities == null) continue;
+                DownloadCategory category = new DownloadCategory(tab.text(), "");
+                for (int j = 0; j < qualities.length(); j++) {
+                    JSONObject quality = qualities.optJSONObject(j);
+                    JSONArray episodes = quality == null ? null : quality.optJSONArray("eps");
+                    if (episodes == null) continue;
+                    DownloadOption option = new DownloadOption(quality.optString("q"), quality.optString("spec"));
+                    Map<String, MediaLink> links = new LinkedHashMap<>();
+                    for (int k = 0; k < episodes.length(); k++) {
+                        JSONArray episode = episodes.optJSONArray(k);
+                        if (episode == null || episode.length() < 7) continue;
+                        String host = hosts.optString(episode.optString(5));
+                        String path = episode.optString(6);
+                        if (host.isEmpty() || path.isEmpty()) continue;
+                        String url = host + path;
+                        if (isDirectMediaUrl(url)) {
+                            links.putIfAbsent(url, new MediaLink(episodeLabel(episode), url));
+                        }
+                    }
+                    option.links.addAll(links.values());
+                    if (!option.links.isEmpty()) category.options.add(option);
+                }
+                if (category.options.isEmpty()) continue;
+                categories.add(category);
+                JSONObject notes = season.optJSONObject("note");
+                JSONArray note = notes == null ? null : notes.optJSONArray(type);
+                statuses.add(note == null ? "" : note.optString(0));
+            }
+            if (categories.isEmpty()) continue;
+            String title = textOf(box, ".fdl-season[data-season=" + i + "]");
+            String status = statuses.size() == 1 ? statuses.iterator().next() : "";
+            DownloadGroup group = new DownloadGroup(title, status, !title.isEmpty());
+            group.categories.addAll(categories);
+            groups.add(group);
+        }
+    }
+
+    private boolean isDirectMediaUrl(String url) {
+        try {
+            URI uri = URI.create(url);
+            return uri.getHost() != null && !isSiteHost(url)
+                    && ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()));
+        } catch (IllegalArgumentException ignored) {
+            return false;
+        }
+    }
+
+    private static String episodeLabel(JSONArray episode) {
+        String label = episode.optString(2).trim();
+        if (!label.isEmpty() && !"0".equals(label)) return label;
+        int first = episode.optInt(0);
+        int last = episode.optInt(1);
+        java.text.NumberFormat digits = java.text.NumberFormat.getIntegerInstance(Locale.forLanguageTag("fa-u-nu-arabext"));
+        digits.setGroupingUsed(false);
+        return "قسمت " + digits.format(first) + (last > first ? " و " + digits.format(last) : "");
+    }
+
+    private static String textOf(Element root, String selector) {
+        Element node = root.selectFirst(selector);
+        return node == null ? "" : node.text();
     }
 
     private void addArchiveSection(CatalogData catalog, String title, String url, String type,

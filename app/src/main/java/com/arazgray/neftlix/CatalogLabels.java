@@ -28,6 +28,8 @@ final class CatalogLabels {
         put("زیرنویس فارسی چسبیده", "Persian hardsubs");
         put("زیرنویس چسبیده", "Hardsubs");
         put("دوبله فارسی", "Persian dub");
+        put("صوت دوبله", "Dub audio");
+        put("به اتمام رسیده", "Complete");
         put("سانسور شده", "Censored");
         put("زبان اصلی", "Original language");
         put("بدون سانسور", "Uncensored");
@@ -91,7 +93,10 @@ final class CatalogLabels {
         if (hit != null) return hit;
         Matcher year = TOP_YEAR.matcher(fa.trim());
         if (year.matches()) return "Top movies of " + year.group(1);
-        if (fa.startsWith("قسمت ")) return "Episode " + latinDigits(fa.substring("قسمت ".length()).trim());
+        if (fa.startsWith("قسمت ")) {
+            return "Episode " + latinDigits(fa.substring("قسمت ".length()).trim()).replace(" و ", " & ");
+        }
+        if (fa.matches("فصل [0-9۰-۹]+")) return "Season " + latinDigits(fa.substring("فصل ".length()));
         if (fa.contains("مستقیم")) return "Direct play";
         if (fa.startsWith("دانلود با کیفیت ") || fa.startsWith("تماشا با کیفیت ")) {
             String tail = fa.substring(fa.indexOf("کیفیت ") + "کیفیت ".length()).trim();
